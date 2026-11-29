@@ -1,16 +1,16 @@
 {
- "id": "18a42c6c17f4",
- "label": "27/11/2026 10:48",
+ "id": "48a17df1bfe6",
+ "label": "28/11/2026 18:36",
  "files": {
   "./index.html": {
-   "hash": "22037807218eabc21f504ac3bb431385e9bfd8264f294052b07bd7032488e9d6",
-   "size": 30150,
-   "download": 7159
+   "hash": "da765cc199aa014d56b36cc68f68024add3b59ecdcf350c6a200a94813e0d865",
+   "size": 30392,
+   "download": 7268
   },
   "./legal.html": {
-   "hash": "3d0804f5e88ad426ed5e56927970699409953abb63ddc35d503d9010cf9f6562",
-   "size": 4048,
-   "download": 1721
+   "hash": "4f965d176016b902a34cb8ecfe3014f8b810f5800c047e1df2409f8e68f4d5fb",
+   "size": 4541,
+   "download": 1944
   },
   "./styles.css": {
    "hash": "9bdc82a0909c3f1c3a4a01db3ba6014a240abaa3658fb2d27869def8986697de",
@@ -28,9 +28,9 @@
    "download": 4104
   },
   "./app.js": {
-   "hash": "eac23a4e2db9c0fca39b607e3f1d046ac8f8988a977d8bc9ed5528fde4b41bff",
-   "size": 225092,
-   "download": 62807
+   "hash": "86999589b60f9b38e043704e52831fc92c30120960ebfd65b05bf0feabda5200",
+   "size": 225347,
+   "download": 62965
   },
   "./manifest.webmanifest": {
    "hash": "f384d93dd2ebd00bfe5f26bf7303a069a1c9c69e4306653e0607c4e73a3aaa94",
@@ -38,9 +38,9 @@
    "download": 287
   },
   "./icon.svg": {
-   "hash": "dea5015f2a5b56eed9a666d628004ef349d630eac24b0a643566a6be3bce04de",
-   "size": 303,
-   "download": 232
+   "hash": "2ff52eed7fc534d29be44911f79e58a2d1d5986e6b99f54ff671cd3e07dbc3d6",
+   "size": 8077,
+   "download": 2262
   },
   "./icon-192.png": {
    "hash": "292d1230bae0608568d9d40a6e51274d6e667b0d281de002531a5f2051bbc55f",

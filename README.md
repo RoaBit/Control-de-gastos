@@ -37,9 +37,13 @@ Tus datos se guardan solo en tu dispositivo. Descarga un respaldo de vez en cuan
 - ISR estimado con la retención de México 2026 (0.9% anual sobre el saldo) como valor recomendado.
 - Plan para reponer cuando un gasto supera su límite, apartando dinero de un ingreso recurrente.
 - Explicaciones "?" en lenguaje sencillo en cada sección y campo; en el celular se abren debajo del campo, una a la vez.
-- Tutorial breve de 6 pasos la primera vez que abres la app (se puede volver a ver en Configuración).
+- Tutorial breve de 6 pasos la primera vez que abres la app: no tiene botón para cerrar, se termina con «Siguiente» hasta «Empezar» (se puede volver a ver en Configuración).
 - Gráficas que se actualizan con tus propios registros y el mes actual.
 - Funcionamiento local sin conexión una vez servida desde un hosting HTTPS.
+
+## Contador de visitas
+
+La app usa GoatCounter (sin cookies) para contar cuántas personas la abren. El conteo solo se ve en el panel privado https://claro.goatcounter.com; en la app pública no aparece nada. Nunca se envían movimientos, cuentas ni montos.
 
 ## Estado de datos
 
