@@ -47,15 +47,28 @@ async function fillVersion(manifest, cache, oldFiles, oldCache) {
   for (const [file, meta] of Object.entries(manifest.files)) {
     let response = null;
     if (oldCache && oldFiles[file] && oldFiles[file].hash === meta.hash) response = await oldCache.match(file);
-    if (!response) {
-      const fresh = await fetch(new Request(file, {cache: 'reload'}));
-      if (!fresh.ok) throw new Error(file + ' ' + fresh.status);
-      const body = await fresh.clone().arrayBuffer();
-      if (await sha256(body) !== meta.hash) throw new Error(file + ' todavía no está publicado');
-      response = fresh;
-    }
+    if (!response) response = await fetchExact(file, meta.hash);
     await cache.put(file, response);
   }
+}
+
+// GitHub Pages guarda copias de cada archivo hasta 10 minutos en sus servidores, así que justo después de publicar
+// puede entregar el archivo anterior aunque version.json ya sea el nuevo. Si la huella no coincide, se pide otra vez
+// con «?v=huella» (una dirección que esos servidores no tienen guardada) y se espera un poco entre intentos.
+async function fetchExact(file, hash) {
+  const urls = [file, file + '?v=' + hash, file + '?v=' + hash + '-' + Date.now()];
+  let lastError = null;
+  for (let attempt = 0; attempt < urls.length; attempt++) {
+    if (attempt > 1) await new Promise(resolve => setTimeout(resolve, 4000));
+    try {
+      const fresh = await fetch(new Request(urls[attempt], {cache: 'reload'}));
+      if (!fresh.ok) throw new Error(file + ' ' + fresh.status);
+      const body = await fresh.arrayBuffer();
+      if (await sha256(body) === hash) return new Response(body, {headers: {'Content-Type': fresh.headers.get('Content-Type') || ''}});
+      lastError = new Error(file + ' todavía no está publicado');
+    } catch (error) { lastError = error; }
+  }
+  throw lastError;
 }
 
 self.addEventListener('install', event => event.waitUntil((async () => {

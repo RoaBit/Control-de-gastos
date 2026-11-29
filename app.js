@@ -510,7 +510,12 @@ function downloadUpdate(){
   updateState.downloading=true;
   const text=$('#update-text'),yes=$('#update-button');$('#update-later').hidden=true;yes.disabled=true;text.textContent='Descargando la nueva versión…';
   const channel=new MessageChannel();
-  channel.port1.onmessage=event=>{updateState.downloading=false;if(event.data?.ok)return;yes.disabled=false;$('#update-later').hidden=false;text.textContent='No se pudo descargar. Tu versión actual sigue funcionando; intenta más tarde.';yes.textContent='Reintentar';};
+  // Si falla (por ejemplo, la versión se acaba de publicar y aún no llega completa), lo vuelve a intentar solo
+  // cada minuto, hasta 10 veces, sin que tengas que hacer nada. Tu versión actual sigue funcionando mientras tanto.
+  channel.port1.onmessage=event=>{updateState.downloading=false;if(event.data?.ok){updateState.retries=0;return;}
+    updateState.retries=(updateState.retries||0)+1;
+    if(updateState.retries<=10&&navigator.onLine!==false){text.textContent='La nueva versión se está terminando de publicar. Se descargará sola en un momento; puedes seguir usando la app.';clearTimeout(updateState.retryTimer);updateState.retryTimer=setTimeout(downloadUpdate,60*1000);return;}
+    yes.disabled=false;$('#update-later').hidden=false;text.textContent=navigator.onLine===false?'Sin conexión. Se descargará cuando vuelvas a tener internet.':'No se pudo descargar. Tu versión actual sigue funcionando; intenta más tarde.';yes.textContent='Reintentar';yes.onclick=()=>{updateState.retries=0;downloadUpdate();};if(navigator.onLine===false)window.addEventListener('online',()=>{updateState.retries=0;downloadUpdate();},{once:true});};
   controller.postMessage({type:'DOWNLOAD_UPDATE'},[channel.port2]);
 }
 function showReminder(title,body){
