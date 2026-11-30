@@ -33,6 +33,7 @@ Tus datos se guardan solo en tu dispositivo. Descarga un respaldo de vez en cuan
 - Gráfica principal con el saldo diario de cada banco (o cuenta/inversión) y el total, del día 1 al último día del mes; se pueden combinar libremente cuentas, inversiones, total, ingresos, gastos, neto y el estimado, y ajustar y la escala del eje vertical. El saldo de una cuenta es su punto de partida, no un ingreso.
 - Movimientos, planes recurrentes (por ejemplo, la nómina) e inversiones conectables a una cuenta de banco. Después de hoy, la gráfica principal muestra con línea punteada un estimado del saldo con esos planes.
 - Aportaciones futuras de una inversión en una sola opción: ninguna, monto fijo mensual o apartar de un ingreso recurrente.
+- Gastos típicos según tu historial (desde la primera semana de datos): las proyecciones restan lo que sueles gastar por cuenta y categoría, sin contar tus planes recurrentes ni las categorías con límite, y descuentan lo que ya gastaste este mes. Una franja muestra el rango entre un mes pesado y uno tranquilo. Se puede apagar desde «Ajustar gráfica» o en cada gráfica.
 - Inversiones que se pagan con un ingreso recurrente y proyección a 1 año por defecto.
 - ISR estimado con la retención de México 2026 (0.9% anual sobre el saldo) como valor recomendado.
 - Plan para reponer cuando un gasto supera su límite, apartando dinero de un ingreso recurrente.

@@ -168,35 +168,91 @@ function limitsDrainTo(dateIso,budgets=state.budgets){
   for(let d=new Date(day),guard=0;guard++<800;){d.setDate(d.getDate()+1);if(d>end)break;const sameMonth=d.getMonth()===today.getMonth()&&d.getFullYear()===today.getFullYear();total+=sameMonth?left/daysLeft:monthly/new Date(d.getFullYear(),d.getMonth()+1,0).getDate();}
   return total;
 }
+/* Gasto típico según tu historial: cuánto gastas al día por cuenta y categoría (sin contar lo que ya está en tus planes recurrentes).
+   Sirve desde la primera semana de datos. El rango «mes tranquilo / mes pesado» sale de tus semanas más baja y más alta (con menos de 3 semanas, ±30%). */
+const HISTORY_WINDOW=90,HISTORY_MIN_DAYS=5;
+function useHistory(){return state.preferences.useHistory!==false;}
+function isPlanExpense(movement){if(movement.recurringPlanId)return true;return state.recurringPlans.some(plan=>plan.type==='expense'&&!plan.cardTotal&&Math.abs(Number(movement.amount)-Number(plan.amount))<0.01);}
+function daysBetween(a,b){return Math.round((new Date(`${b}T12:00:00`)-new Date(`${a}T12:00:00`))/86400000);}
+let historyCache=null;
+function spendingHistory(){
+  const todayIso=iso(today),key=`${todayIso}|${state.movements.length}|${state.recurringPlans.length}|${state.accounts.length}|${state.movements.reduce((sum,movement)=>sum+(Number(movement.amount)||0),0)}`;
+  if(historyCache&&historyCache.key===key)return historyCache.value;
+  const value=computeSpendingHistory(todayIso);historyCache={key,value};return value;
+}
+function computeSpendingHistory(todayIso){
+  const past=state.movements.filter(movement=>movement.date&&movement.date<=todayIso);if(!past.length)return null;
+  const windowStart=new Date(`${todayIso}T12:00:00`);windowStart.setDate(windowStart.getDate()-(HISTORY_WINDOW-1));
+  const first=past.reduce((min,movement)=>movement.date<min?movement.date:min,todayIso),from=first>iso(windowStart)?first:iso(windowStart),days=daysBetween(from,todayIso)+1;
+  if(days<HISTORY_MIN_DAYS)return null;
+  const expenses=past.filter(movement=>movement.type==='expense'&&movement.date>=from&&!isPlanExpense(movement));if(!expenses.length)return null;
+  const fallback=planFallbackAccountId(),accountFor=movement=>state.accounts.some(account=>account.id===Number(movement.accountId))?Number(movement.accountId):fallback,groups=new Map();
+  expenses.forEach(movement=>{const accountId=accountFor(movement),category=movement.category||'Otros',id=`${accountId}|${category}`,group=groups.get(id)||{accountId,category,total:0,spentThisMonth:0};group.total+=Number(movement.amount)||0;if(movement.date.startsWith(todayIso.slice(0,7)))group.spentThisMonth+=Number(movement.amount)||0;groups.set(id,group);});
+  const rows=[...groups.values()].map(group=>({...group,rate:group.total/days}));
+  // Semanas completas contando hacia atrás desde hoy
+  const weeks=[];for(let end=todayIso,guard=0;guard<13;guard++){const start=new Date(`${end}T12:00:00`);start.setDate(start.getDate()-6);const startIso=iso(start);if(startIso<from)break;weeks.push(expenses.filter(movement=>movement.date>=startIso&&movement.date<=end).reduce((sum,movement)=>sum+(Number(movement.amount)||0),0));start.setDate(start.getDate()-1);end=iso(start);}
+  const average=weeks.length?weeks.reduce((a,b)=>a+b,0)/weeks.length:0,fewWeeks=weeks.length<3||average<=0;
+  const low=fewWeeks?0.7:Math.min(1,Math.min(...weeks)/average),high=fewWeeks?1.3:Math.max(1,Math.max(...weeks)/average);
+  const monthStart=`${todayIso.slice(0,7)}-01`,trackedThisMonth=daysBetween(from>monthStart?from:monthStart,todayIso)+1;
+  return{from,days,rows,low,high,fewWeeks,weeks:weeks.length,trackedThisMonth,daily:rows.reduce((sum,row)=>sum+row.rate,0)};
+}
+/* Gasto esperado desde mañana hasta dateIso. level: 'mid' | 'low' | 'high'. accountId: solo esa cuenta (undefined = todas). skip: categorías que no se cuentan (ya tienen límite). */
+function historySpendTo(dateIso,{accountId,skip,level='mid'}={}){
+  const history=useHistory()?spendingHistory():null;if(!history)return 0;
+  const todayIso=iso(today);if(dateIso<=todayIso)return 0;
+  const factor=level==='low'?history.low:level==='high'?history.high:1;
+  const rows=history.rows.filter(row=>(accountId===undefined||row.accountId===accountId)&&!(skip&&skip.has(row.category)));if(!rows.length)return 0;
+  const monthEnd=new Date(today.getFullYear(),today.getMonth()+1,0,12),monthEndIso=iso(monthEnd),daysLeft=daysBetween(todayIso,monthEndIso);
+  let total=0;
+  rows.forEach(row=>{
+    const rate=row.rate*factor;
+    // Este mes: lo típico para los días que llevas registrando + los que faltan, menos lo que ya gastaste en esa categoría (nunca negativo)
+    if(daysLeft>0){const left=Math.max(0,rate*(history.trackedThisMonth+daysLeft)-row.spentThisMonth),until=dateIso<monthEndIso?daysBetween(todayIso,dateIso):daysLeft;total+=left*until/daysLeft;}
+    if(dateIso>monthEndIso)total+=rate*daysBetween(monthEndIso,dateIso);
+  });
+  return total;
+}
+function historyNote(){
+  const history=useHistory()?spendingHistory():null;if(!history)return'';
+  const fmt=new Intl.DateTimeFormat('es-MX',{day:'numeric',month:'short'});
+  return `Tus gastos típicos salen de lo que registraste desde el ${fmt.format(new Date(`${history.from}T12:00:00`))} (${history.days} días): unos ${money.format(history.daily*30.4)} al mes, sin contar tus planes recurrentes. A cada categoría se le resta lo que ya gastaste en ella este mes. ${history.fewWeeks?'Como todavía hay pocas semanas de datos, el rango es de 30% menos a 30% más.':`El rango va de tu semana más tranquila a la más pesada de las últimas ${history.weeks}.`}`;
+}
+function historyToggle(id){return `<label class="check-label history-toggle"><input type="checkbox" id="${id}" ${useHistory()?'checked':''} /> Restar mis gastos típicos (según mi historial)</label>`;}
+function bindHistoryToggle(id){const box=document.getElementById(id);if(box)box.onchange=()=>{state.preferences.useHistory=box.checked;save();renderAll();};}
 function renderAccountsChart(){
   const box=$('#accounts-chart');if(!state.accounts.length){box.innerHTML='<p class="empty">Agrega una cuenta de débito o una tarjeta de crédito para ver aquí cómo cambia su saldo.</p>';return;}
   const months=Number(state.preferences.accountsHorizon||3),end=addMonthsClamped(today,months),days=Math.max(1,Math.round((end-today)/86400000)),count=months===1?Math.min(days,30):months<=3?Math.ceil(days/7):months;
   const dates=Array.from({length:count+1},(_,index)=>{if(months>3)return addMonthsClamped(today,index);const date=new Date(today);date.setDate(date.getDate()+(months===1?index:index*7));return date>end?new Date(end):date;});
   const useLimits=state.preferences.accountsLimits!==false&&state.budgets.length>0,limitsAccount=planFallbackAccountId();
-  const entries=state.accounts.map((account,index)=>({account,label:accountLabel(account.id),color:LINE_COLORS[index%LINE_COLORS.length],values:dates.map((date,i)=>i===0?accountBalanceToday(account):accountProjectedOn(account,iso(date))-(useLimits&&account.id===limitsAccount?limitsDrainTo(iso(date)):0))}));
+  const skipLimited=useLimits?new Set(state.budgets.map(budget=>budget.category)):null,ranged=useHistory()&&Boolean(spendingHistory());
+  const valuesFor=(account,level)=>dates.map((date,i)=>i===0?accountBalanceToday(account):accountProjectedOn(account,iso(date))-(useLimits&&account.id===limitsAccount?limitsDrainTo(iso(date)):0)-historySpendTo(iso(date),{accountId:account.id,skip:skipLimited,level}));
+  const entries=state.accounts.map((account,index)=>({account,label:accountLabel(account.id),color:LINE_COLORS[index%LINE_COLORS.length],values:valuesFor(account,'mid'),low:ranged?valuesFor(account,'high'):null,high:ranged?valuesFor(account,'low'):null}));
   const fs=chartFont(),W=960,H=Math.round(360*Math.min(1.6,Math.max(1,chartScale()*0.75))),left=Math.max(110,Math.round(fs*4.4)),right=24,top=20,bottom=Math.max(50,fs*2+14),plotW=W-left-right,plotH=H-top-bottom;
-  const hiddenAcc=hiddenSeries('accounts'),shown=entries.filter(entry=>!hiddenAcc.has(`a${entry.account.id}`)),all=(shown.length?shown:entries).flatMap(entry=>entry.values),{low,high,step}=niceScale(Math.min(0,...all),Math.max(0,...all));
+  const hiddenAcc=hiddenSeries('accounts'),shown=entries.filter(entry=>!hiddenAcc.has(`a${entry.account.id}`)),all=(shown.length?shown:entries).flatMap(entry=>[...entry.values,...(entry.low||[]),...(entry.high||[])]),{low,high,step}=niceScale(Math.min(0,...all),Math.max(0,...all));
   const x=index=>left+(index/Math.max(1,dates.length-1))*plotW,y=value=>top+(high-value)/(high-low)*plotH;
   const grid=[];for(let value=high,guard=0;value>=low-step/2&&guard<12;value-=step,guard++)grid.push(`<line x1="${left}" y1="${y(value)}" x2="${W-right}" y2="${y(value)}" stroke="#e8ede9"/><text x="${left-9}" y="${y(value)+4}" text-anchor="end" fill="#80928c" font-size="${fs}">${axisMoney.format(Math.abs(value)<1e-9?0:value)}</text>`);
   const zero=low<0?`<line x1="${left}" y1="${y(0)}" x2="${W-right}" y2="${y(0)}" stroke="#aab9b2" stroke-width="1.4"/>`:'';
   const fmt=new Intl.DateTimeFormat('es-MX',{day:'numeric',month:'short'}),step2=Math.ceil(dates.length/(fs>16?5:8));
   const labels=dates.map((date,index)=>(index%step2===0&&dates.length-1-index>=Math.ceil(step2/2))||index===dates.length-1?`<text x="${x(index)}" y="${H-Math.round(fs*0.6)}" text-anchor="${index===0?'start':index===dates.length-1?'end':'middle'}" fill="#80928c" font-size="${fs}">${index===0?'Hoy':fmt.format(date)}</text>`:'').join('');
-  const lines=shown.map(entry=>`<path d="${entry.values.map((value,index)=>`${index?'L':'M'} ${x(index).toFixed(1)} ${y(value).toFixed(1)}`).join(' ')}" fill="none" stroke="${entry.color}" stroke-width="3" ${entry.account.kind==='credit'?'stroke-dasharray="7 4"':''} stroke-linejoin="round"/>`).join('');
+  const bands=shown.filter(entry=>entry.low).map(entry=>`<path class="chart-band" d="M ${entry.high.map((value,index)=>`${x(index).toFixed(1)} ${y(value).toFixed(1)}`).join(' L ')} L ${entry.low.map((value,index)=>`${x(index).toFixed(1)} ${y(value).toFixed(1)}`).reverse().join(' L ')} Z" fill="${entry.color}" opacity=".13"><title>Rango estimado: de un mes pesado a uno tranquilo</title></path>`).join('');
+  const lines=bands+shown.map(entry=>`<path d="${entry.values.map((value,index)=>`${index?'L':'M'} ${x(index).toFixed(1)} ${y(value).toFixed(1)}`).join(' ')}" fill="none" stroke="${entry.color}" stroke-width="3" ${entry.account.kind==='credit'?'stroke-dasharray="7 4"':''} stroke-linejoin="round"/>`).join('');
   const legend=legendButtons('accounts',entries.map(entry=>({key:`a${entry.account.id}`,label:entry.label,color:entry.color})));
   const last=dates.length-1,endName=new Intl.DateTimeFormat('es-MX',{day:'numeric',month:'short',year:'numeric'}).format(dates[last]);
   const cell=value=>`<span class="${value<0?'negative':''}">${money.format(value)}</span>`;
-  const rows=entries.map(entry=>`<tr><th><i class="legend-dot" style="background:${entry.color}"></i> ${escapeHtml(entry.label)}</th><td>${cell(entry.values[0])}</td><td>${cell(entry.values[last])}</td></tr>`).join('');
+  const range=(entry)=>entry.low&&Math.abs(entry.high[last]-entry.low[last])>=1?`<small class="muted-label">entre ${money.format(entry.low[last])} y ${money.format(entry.high[last])}</small>`:'';
+  const rows=entries.map(entry=>`<tr><th><i class="legend-dot" style="background:${entry.color}"></i> ${escapeHtml(entry.label)}</th><td>${cell(entry.values[0])}</td><td>${cell(entry.values[last])}${range(entry)}</td></tr>`).join('');
   const totalNow=entries.reduce((sum,entry)=>sum+entry.values[0],0),totalEnd=entries.reduce((sum,entry)=>sum+entry.values[last],0);
   const limitRows=useLimits?state.budgets.map(budget=>`<tr class="limit-row"><th>Límite: ${escapeHtml(budget.category)}<small class="muted-label">gasto esperado · ya restado de ${escapeHtml(accountLabel(limitsAccount))}</small></th><td>—</td><td>${cell(-limitsDrainTo(iso(dates[last]),[budget]))}</td></tr>`).join(''):'';
   const fallback=state.accounts.find(account=>account.id===planFallbackAccountId());
   const freq=plan=>frequencyLabel(plan.frequency).toLowerCase();
   const planLines=state.recurringPlans.filter(plan=>planIsActive(plan)).map(plan=>{const source=planSourceAccountId(plan),to=state.accounts.find(account=>account.id===Number(plan.toAccountId));const where=plan.type==='income'?`llega a ${accountLabel(source)||'—'}`:`sale de ${accountLabel(source)||'—'}${to?` hacia ${accountLabel(to.id)}`:''}`;const amountText=plan.cardTotal?`el total de la tarjeta (≈ ${money.format(planAmount(plan))})`:`${plan.type==='income'?'+':'−'}${money.format(plan.amount)} ${freq(plan)}`;return `${plan.title}: ${amountText}, ${where}${!plan.accountId&&!plan.cardTotal?' (no tiene cuenta elegida)':''}`;});
   const limitsText=state.budgets.length?(useLimits?` También se resta de ${accountLabel(limitsAccount)} el gasto esperado de tus límites por categoría: ${state.budgets.map(budget=>`${budget.category} −${money.format(budgetMonthly(budget))} al mes`).join('; ')} (este mes solo lo que te falta gastar). En la tabla ves cuánto suma cada límite hasta la fecha final.`:' Tus límites por categoría no se están restando.'):'';
-  const help=`Saldo estimado de cada cuenta. Toca un nombre para ocultar o mostrar su línea. Línea continua: débito · línea punteada: tarjetas de crédito (lo que debes aparece en negativo). Toma en cuenta tus planes recurrentes${planLines.length?`: ${planLines.join('; ')}.`:' (aún no tienes).'}${fallback&&planLines.some(line=>line.includes('no tiene cuenta'))?` Los planes sin cuenta se cuentan en ${accountLabel(fallback.id)}.`:''}${limitsText} Es una estimación.`;
+  const help=`Saldo estimado de cada cuenta. Toca un nombre para ocultar o mostrar su línea. Línea continua: débito · línea punteada: tarjetas de crédito (lo que debes aparece en negativo). Toma en cuenta tus planes recurrentes${planLines.length?`: ${planLines.join('; ')}.`:' (aún no tienes).'}${fallback&&planLines.some(line=>line.includes('no tiene cuenta'))?` Los planes sin cuenta se cuentan en ${accountLabel(fallback.id)}.`:''}${limitsText}${ranged?` También se resta lo que sueles gastar en cada cuenta${skipLimited&&skipLimited.size?' (en las categorías sin límite)':''}; la franja es el rango entre un mes pesado y uno tranquilo. ${historyNote()}`:''} Es una estimación.`;
   const limitsToggle=state.budgets.length?`<label class="check-label accounts-limits-toggle"><input type="checkbox" id="accounts-limits" ${useLimits?'checked':''} /> Restar también mis límites por categoría (gasto esperado)</label>`:'';
-  box.innerHTML=`<div class="investment-forecast">${limitsToggle}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Saldo estimado de tus cuentas">${grid.join('')}${zero}${lines}${labels}</svg>${legend}</div><div class="projection-table-wrap account-balances"><table class="projection-table"><thead><tr><th>Cuenta</th><th>Hoy</th><th>${endName}</th></tr></thead><tbody>${rows}${limitRows}<tr class="total-row"><th>Total</th><td><strong>${cell(totalNow)}</strong></td><td><strong>${cell(totalEnd)}</strong></td></tr></tbody></table></div>`;
+  box.innerHTML=`<div class="investment-forecast">${limitsToggle}${spendingHistory()?historyToggle('accounts-history'):''}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Saldo estimado de tus cuentas">${grid.join('')}${zero}${lines}${labels}</svg>${legend}</div><div class="projection-table-wrap account-balances"><table class="projection-table"><thead><tr><th>Cuenta</th><th>Hoy</th><th>${endName}</th></tr></thead><tbody>${rows}${limitRows}<tr class="total-row"><th>Total</th><td><strong>${cell(totalNow)}</strong></td><td><strong>${cell(totalEnd)}</strong></td></tr></tbody></table></div>`;
   bindLegend(box,'accounts',renderAccountsChart);
   addHelp(box.querySelector('.projection-lines-legend'),help);
+  bindHistoryToggle('accounts-history');
   const toggle=$('#accounts-limits');if(toggle)toggle.onchange=()=>{state.preferences.accountsLimits=toggle.checked;save();renderAccountsChart();};
 }
 function renderCapital(){
@@ -833,16 +889,19 @@ function investmentValueOn(investment,dateIso){
 function balanceItems(info){
   const items=[],accountIds=new Set(state.accounts.map(account=>account.id)),future=(index)=>index+1>=info.todayDay;
   const projectedValues=valueFor=>Array.from({length:info.days},(_,index)=>future(index)?valueFor(info.dayIso(index+1)):null);
-  state.accounts.forEach(account=>{const own=accountMovements(account);items.push({id:`a${account.id}`,kind:'account',credit:account.kind==='credit',bank:(account.institution||account.name||'Cuenta').trim(),label:accountLabel(account.id),values:dayValues(info,day=>accountBalanceOn(account,day,own)),projected:projectedValues(day=>accountProjectedOn(account,day))});});
+  // Estimado con planes recurrentes menos el gasto típico del historial; el rango usa un mes tranquilo (projectedHigh) y uno pesado (projectedLow)
+  const withHistory=(base,accountId)=>{const minus=level=>base.map((value,index)=>value===null?null:value-historySpendTo(info.dayIso(index+1),{accountId,level}));return{projected:minus('mid'),projectedLow:minus('high'),projectedHigh:minus('low')};};
+  state.accounts.forEach(account=>{const own=accountMovements(account);items.push({id:`a${account.id}`,kind:'account',credit:account.kind==='credit',bank:(account.institution||account.name||'Cuenta').trim(),label:accountLabel(account.id),values:dayValues(info,day=>accountBalanceOn(account,day,own)),...withHistory(projectedValues(day=>accountProjectedOn(account,day)),account.id)});});
   state.investments.forEach(investment=>items.push({id:`i${investment.id}`,kind:'investment',bank:(investment.institution||'Inversión').trim(),label:investmentName(investment),values:dayValues(info,day=>investmentValueOn(investment,day)),projected:projectedValues(day=>day===iso(today)?investmentValueOn(investment,day):investmentValue(investment,new Date(`${day}T12:00:00`),true))}));
+  state.investments.length&&items.forEach(item=>{if(item.kind==='investment'){item.projectedLow=item.projected;item.projectedHigh=item.projected;}});
   const loose=state.movements.filter(movement=>!accountIds.has(Number(movement.accountId))&&!movement.investmentId&&movement.type!=='investment'&&movement.type!=='transfer'&&movement.date.startsWith(monthKey()));
-  if(loose.length||!items.length){const values=dayValues(info,day=>loose.filter(movement=>movement.date<=day).reduce((sum,movement)=>sum+movementEffect(movement),0)),now=values[info.todayDay-1]??0;items.push({id:'loose',kind:'account',bank:'Sin cuenta',label:'Movimientos sin cuenta (neto del mes)',values,projected:Array.from({length:info.days},(_,index)=>future(index)?now:null)});}
+  if(loose.length||!items.length){const values=dayValues(info,day=>loose.filter(movement=>movement.date<=day).reduce((sum,movement)=>sum+movementEffect(movement),0)),now=values[info.todayDay-1]??0;items.push({id:'loose',kind:'account',bank:'Sin cuenta',label:'Movimientos sin cuenta (neto del mes)',values,...withHistory(Array.from({length:info.days},(_,index)=>future(index)?now:null),planFallbackAccountId()===null?null:-1)});}
   return items;
 }
 function groupItems(items,mode){
-  if(mode==='item')return items.map(item=>({id:item.id,kind:item.kind,label:item.label,values:item.values,projected:item.projected}));
+  if(mode==='item')return items.map(item=>({id:item.id,kind:item.kind,label:item.label,values:item.values,projected:item.projected,projectedLow:item.projectedLow,projectedHigh:item.projectedHigh}));
   const groups=new Map(),add=(a,b)=>a.map((value,index)=>value===null||b[index]===null?null:value+b[index]);
-  items.forEach(item=>{const key=item.id==='loose'?'loose':`${item.bank.toLocaleLowerCase('es-MX')}${item.credit?'-tarjeta':item.kind==='investment'?'-inv':''}`,group=groups.get(key);if(group){group.values=add(group.values,item.values);group.projected=add(group.projected,item.projected);}else groups.set(key,{id:`g-${key}`,kind:item.kind,label:item.id==='loose'?item.label:item.credit?`${item.bank} · tarjetas`:item.bank,values:[...item.values],projected:[...item.projected]});});
+  items.forEach(item=>{const key=item.id==='loose'?'loose':`${item.bank.toLocaleLowerCase('es-MX')}${item.credit?'-tarjeta':item.kind==='investment'?'-inv':''}`,group=groups.get(key);if(group){group.values=add(group.values,item.values);group.projected=add(group.projected,item.projected);group.projectedLow=add(group.projectedLow,item.projectedLow);group.projectedHigh=add(group.projectedHigh,item.projectedHigh);}else groups.set(key,{id:`g-${key}`,kind:item.kind,label:item.id==='loose'?item.label:item.credit?`${item.bank} · tarjetas`:item.bank,values:[...item.values],projected:[...item.projected],projectedLow:[...item.projectedLow],projectedHigh:[...item.projectedHigh]});});
   return [...groups.values()];
 }
 function flowSeries(info){
@@ -863,7 +922,7 @@ function niceScale(min,max){
 }
 function drawMonthChart(series,info,prefs,aria){
   const fs=chartFont(),W=960,H=Math.round(390*Math.min(1.6,chartScale()*0.75>1?chartScale()*0.75:1)),left=Math.max(84,Math.round(fs*4.4)),right=20,top=20,bottom=Math.max(46,fs*2+14),plotW=W-left-right,plotH=H-top-bottom;
-  const values=series.flatMap(item=>[...item.values,...(item.projected||[])].filter(value=>value!==null&&value!==undefined));
+  const values=series.flatMap(item=>[...item.values,...(item.projected||[]),...(item.band?[...(item.projectedLow||[]),...(item.projectedHigh||[])]:[])].filter(value=>value!==null&&value!==undefined));
   const dataMin=values.length?Math.min(...values):0,dataMax=values.length?Math.max(...values):0;
   let scale;
   if(prefs.scale==='manual'&&prefs.min!==''&&prefs.max!==''&&Number(prefs.max)>Number(prefs.min)){const low=Number(prefs.min),high=Number(prefs.max);scale={low,high,step:(high-low)/4};}
@@ -880,24 +939,27 @@ function drawMonthChart(series,info,prefs,aria){
   const selected=chartSelectedDay&&chartSelectedDay!==info.todayDay?`<line x1="${x(chartSelectedDay)}" y1="${top}" x2="${x(chartSelectedDay)}" y2="${top+plotH}" stroke="#146c5b" stroke-width="1.5"/>`:'';
   const pathFor=list=>{let path='',started=false;(list||[]).forEach((value,index)=>{if(value===null||value===undefined)return;path+=`${started?'L':'M'} ${x(index+1).toFixed(1)} ${y(value).toFixed(1)} `;started=true;});return path;};
   const valueAt=(item,index)=>index+1>info.todayDay?item.projected?.[index]??null:item.values[index];
+  const bandFor=item=>{if(!item.band||!item.projectedLow||!item.projectedHigh)return '';const pts=(list,reverse)=>{const out=[];list.forEach((value,index)=>{if(value!==null&&value!==undefined)out.push(`${x(index+1).toFixed(1)} ${y(value).toFixed(1)}`);});return reverse?out.reverse():out;};const top=pts(item.projectedHigh),bottom=pts(item.projectedLow,true);return top.length>1?`<path class="chart-band" d="M ${top.join(' L ')} L ${bottom.join(' L ')} Z" fill="${item.color}" opacity=".14"><title>Rango estimado: de un mes pesado a uno tranquilo</title></path>`:'';};
+  const bands=series.map(bandFor).join('');
   const lines=series.map(item=>{const day=chartSelectedDay||info.todayDay,mark=valueAt(item,day-1);return `<path d="${pathFor(item.values)}" fill="none" stroke="${item.color}" stroke-width="${item.width}" stroke-linecap="round" stroke-linejoin="round"/>${item.projected?`<path d="${pathFor(item.projected)}" fill="none" stroke="${item.color}" stroke-width="${Math.max(2,item.width-1)}" stroke-dasharray="6 6" stroke-linecap="round" opacity=".85"/>`:''}${mark!==null&&mark!==undefined?`<circle cx="${x(day)}" cy="${y(mark)}" r="${item.width+1.5}" fill="${item.color}"/>`:''}`;}).join('');
   const band=info.days>1?plotW/(info.days-1):plotW,lastDay=series.some(item=>item.projected)?info.days:info.todayDay;
   const hits=Array.from({length:lastDay},(_,index)=>{const day=index+1;return `<rect class="chart-day" data-day="${day}" x="${Math.max(left,x(day)-band/2)}" y="${top}" width="${band}" height="${plotH}" fill="transparent"><title>Día ${day}${day>info.todayDay?' (estimado)':''}: ${series.map(item=>`${item.label} ${money.format(valueAt(item,index)??0)}`).join(' · ')}</title></rect>`;}).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${aria}"><defs><clipPath id="plot-clip"><rect x="${left}" y="${top-6}" width="${plotW}" height="${plotH+12}"/></clipPath></defs>${grid}${zero}${future}${cardChartMarks(info,x,top,plotH)}${selected}<g clip-path="url(#plot-clip)">${lines}</g>${xLabels}${hits}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${aria}"><defs><clipPath id="plot-clip"><rect x="${left}" y="${top-6}" width="${plotW}" height="${plotH+12}"/></clipPath></defs>${grid}${zero}${future}${cardChartMarks(info,x,top,plotH)}${selected}<g clip-path="url(#plot-clip)">${bands}${lines}</g>${xLabels}${hits}</svg>`;
 }
 function renderMoneyChart(){
   const prefs=chartPrefs(),info=monthInfo(),show=prefs.show,estimate=show.estimate&&info.todayDay<info.days;
   const items=balanceItems(info).filter(item=>item.kind==='investment'?show.investments:show.accounts);
-  const groups=groupItems(items,prefs.group).map((item,index)=>({key:item.id,label:item.label,color:LINE_COLORS[index%LINE_COLORS.length],width:2.5,values:item.values,projected:estimate?item.projected:null}));
+  const groups=groupItems(items,prefs.group).map((item,index)=>({key:item.id,label:item.label,color:LINE_COLORS[index%LINE_COLORS.length],width:2.5,values:item.values,projected:estimate?item.projected:null,projectedLow:estimate?item.projectedLow:null,projectedHigh:estimate?item.projectedHigh:null}));
   const sum=pick=>Array.from({length:info.days},(_,index)=>{const parts=groups.map(item=>pick(item)?.[index]);return parts.some(value=>value===null||value===undefined)?null:parts.reduce((total,value)=>total+value,0);});
   const kinds=[show.accounts?'cuentas':'',show.investments?'inversiones':''].filter(Boolean);
-  const series=[...groups];
-  if(show.total&&groups.length)series.push({key:'total',label:kinds.length===1?`Total de ${kinds[0]}`:'Total',color:'#146c5b',width:4.5,values:sum(item=>item.values),projected:estimate?sum(item=>item.projected):null});
+  const ranged=estimate&&useHistory()&&Boolean(spendingHistory());
+  const series=groups.map(item=>({...item,band:ranged&&!(show.total&&groups.length>1)}));
+  if(show.total&&groups.length)series.push({key:'total',label:kinds.length===1?`Total de ${kinds[0]}`:'Total',color:'#146c5b',width:4.5,values:sum(item=>item.values),projected:estimate?sum(item=>item.projected):null,projectedLow:estimate?sum(item=>item.projectedLow):null,projectedHigh:estimate?sum(item=>item.projectedHigh):null,band:ranged&&groups.length>1});
   const FLOW_STYLE={income:'#16a34a',expense:'#dc2626',net:'#7c3aed'};
   flowSeries(info).filter(item=>show[item.key]).forEach(item=>series.push({...item,color:FLOW_STYLE[item.key],width:2.5}));
   const parts=[kinds.length?`saldo de tus ${kinds.join(' e ')}${show.total&&groups.length?' y el total':''}`:show.total?'':'',['income','expense','net'].filter(key=>show[key]).map(key=>({income:'ingresos',expense:'gastos',net:'neto'})[key]).join(', ')].filter(Boolean);
   const subtitle=parts.length?`${parts.join(' · ').replace(/^./,c=>c.toUpperCase())}, del día 1 al último día del mes`:'Elige en «Ajustar gráfica» qué quieres ver';
-  const footnote=[cardFootnote(),groups.length?'Las cuentas empiezan con el saldo que registraste (no cuenta como ingreso).':'',estimate&&groups.length?'La línea punteada después de hoy es una estimación con tus planes recurrentes.':'',['income','expense','net'].some(key=>show[key])?'Ingresos, gastos y neto se acumulan desde el día 1 y no incluyen inversiones ni traspasos.':''].filter(Boolean).join(' ');
+  const footnote=[cardFootnote(),groups.length?'Las cuentas empiezan con el saldo que registraste (no cuenta como ingreso).':'',estimate&&groups.length?(ranged?`La línea punteada después de hoy es una estimación con tus planes recurrentes y tus gastos típicos; la franja es el rango entre un mes pesado y uno tranquilo. ${historyNote()}`:'La línea punteada después de hoy es una estimación con tus planes recurrentes.'):'',['income','expense','net'].some(key=>show[key])?'Ingresos, gastos y neto se acumulan desde el día 1 y no incluyen inversiones ni traspasos.':''].filter(Boolean).join(' ');
   const aria='Tu dinero por día durante este mes';
   const visible=series.filter(item=>!prefs.hidden.includes(item.key));
   $('#money-chart-subtitle').textContent=subtitle;$('#money-chart-footnote').textContent='';$('#money-chart-footnote').hidden=true;
@@ -907,8 +969,9 @@ function renderMoneyChart(){
   const maxDay=visible.some(item=>item.projected)?info.days:info.todayDay;if(chartSelectedDay>maxDay)chartSelectedDay=null;
   const day=chartSelectedDay||info.todayDay,estimated=day>info.todayDay,dayName=new Intl.DateTimeFormat('es-MX',{day:'numeric',month:'short'}).format(new Date(info.year,info.month,day));
   const valueOn=item=>estimated?item.projected?.[day-1]:item.values[day-1];
-  $('#money-chart-readout').innerHTML=`<strong>${day===info.todayDay?`Hoy, ${dayName}`:dayName}${estimated?' (estimado)':''}:</strong> ${series.map(item=>{const off=prefs.hidden.includes(item.key),value=valueOn(item);return `<button type="button" class="legend-toggle readout-toggle ${off?'off':''}" data-key="${escapeHtml(item.key)}" aria-pressed="${!off}" title="${off?'Mostrar':'Ocultar'} esta línea"><i style="background:${item.color}"></i>${escapeHtml(item.label)}${!off&&value!==null&&value!==undefined?` ${money.format(value)}`:''}</button>`;}).join('')}`;
+  $('#money-chart-readout').innerHTML=`<strong>${day===info.todayDay?`Hoy, ${dayName}`:dayName}${estimated?' (estimado)':''}:</strong> ${series.map(item=>{const off=prefs.hidden.includes(item.key),value=valueOn(item);return `<button type="button" class="legend-toggle readout-toggle ${off?'off':''}" data-key="${escapeHtml(item.key)}" aria-pressed="${!off}" title="${off?'Mostrar':'Ocultar'} esta línea"><i style="background:${item.color}"></i>${escapeHtml(item.label)}${value!==null&&value!==undefined?` ${money.format(value)}`:''}${estimated&&item.band&&item.projectedLow?.[day-1]!=null?` <small class="readout-range">(entre ${money.format(item.projectedLow[day-1])} y ${money.format(item.projectedHigh[day-1])})</small>`:''}</button>`;}).join('')}`;
   addHelp($('#money-chart-readout'),`Toca un nombre para ocultar o mostrar su línea en la gráfica. ${footnote}`.trim());
+  const historyBox=$('#chart-history');if(historyBox){historyBox.checked=useHistory();historyBox.onchange=()=>{state.preferences.useHistory=historyBox.checked;save();renderAll();};}
   $all('#money-chart-readout .legend-toggle').forEach(button=>button.onclick=()=>{const key=button.dataset.key,hidden=new Set(prefs.hidden);hidden.has(key)?hidden.delete(key):hidden.add(key);prefs.hidden=[...hidden];save();renderMoneyChart();});
   $all('#line-chart .chart-day').forEach(rect=>rect.onclick=()=>{chartSelectedDay=Number(rect.dataset.day);renderMoneyChart();});
 }
@@ -1179,20 +1242,22 @@ function renderBudgetProjection(){
   renderBudgetPie();
   const isCardPayment=plan=>plan.type==='investment'&&state.accounts.some(account=>account.id===Number(plan.toAccountId)&&account.kind==='credit');
   const cardPlans=state.recurringPlans.filter(isCardPayment),savingsPlans=[...state.recurringPlans.filter(plan=>plan.type==='investment'&&!isCardPayment(plan)),...fundingPlans()],monthlyLimits=state.budgets.reduce((sum,budget)=>sum+budgetMonthly(budget),0),monthlyContributions=state.investments.reduce((sum,investment)=>sum+(Number(investment.monthlyContribution)||0),0);
-  const hasData=state.recurringPlans.length||cardPlans.length||state.budgets.length||savingsPlans.length||monthlyContributions;
+  const history=useHistory()?spendingHistory():null,skipLimited=new Set(state.budgets.map(budget=>budget.category));
+  const hasData=state.recurringPlans.length||cardPlans.length||state.budgets.length||savingsPlans.length||monthlyContributions||history;
   if(!hasData){$('#recurring-projection').innerHTML='<p class="empty">Agrega ingresos o gastos recurrentes, o límites por categoría, para ver tu proyección.</p>';$('#recurring-chart').innerHTML='';return;}
-  const rows=Array.from({length:13},(_,months)=>{const target=addMonthsClamped(today,months),sum=list=>months===0?0:list.reduce((total,plan)=>total+(plan.cardTotal?cardTotalPayments(plan,iso(target)).reduce((sum,item)=>sum+item.amount,0):countPlanTo(plan,target)*Number(plan.amount)),0);const income=sum(state.recurringPlans.filter(plan=>plan.type==='income')),planned=sum(state.recurringPlans.filter(plan=>plan.type==='expense')),limits=monthlyLimits*months,savings=sum(savingsPlans)+monthlyContributions*months,cards=sum(cardPlans);return{months,income,planned,limits,savings,cards,left:income-planned-limits-savings-cards};});
-  $('#recurring-projection').innerHTML=`${projectionOverlapNote()}<div class="projection-table-wrap"><table class="projection-table"><thead><tr><th>Próximos</th><th>Ingresos</th><th>Gastos planeados</th><th>Límites (gasto esperado)</th><th>Ahorro e inversión</th>${cardPlans.length?'<th>Pago de tarjetas</th>':''}<th>Te queda</th></tr></thead><tbody>${rows.filter(row=>[1,3,6,12].includes(row.months)).map(row=>`<tr><th>${row.months===1?'1 mes':`${row.months} meses`}</th><td>${money.format(row.income)}</td><td>${money.format(row.planned)}</td><td>${money.format(row.limits)}</td><td>${money.format(row.savings)}</td>${cardPlans.length?`<td>${money.format(row.cards)}</td>`:''}<td class="${row.left<0?'negative':'positive'}"><strong>${money.format(row.left)}</strong></td></tr>`).join('')}</tbody></table></div>`;
-  const series=[{key:'income',label:'Ingresos',color:'#278373',width:3,value:row=>row.income},{key:'spend',label:'Gastos planeados + límites',color:'#e08a3c',width:3,value:row=>row.planned+row.limits},{key:'savings',label:'Ahorro e inversión',color:'#3b82c4',width:3,value:row=>row.savings},...(cardPlans.length?[{key:'cards',label:'Pago de tarjetas',color:'#c0559b',width:3,value:row=>row.cards}]:[]),{key:'left',label:'Te queda',color:'#146c5b',width:4.5,value:row=>row.left}];
-  const fs=chartFont(),W=900,H=Math.round(300*Math.min(1.6,Math.max(1,chartScale()*0.75))),L=Math.max(88,Math.round(fs*4.4)),R=22,T=24,B=Math.max(42,fs*2+12),plotW=W-L-R,plotH=H-T-B,hiddenBud=hiddenSeries('budget'),shownSeries=series.filter(item=>!hiddenBud.has(item.key)),all=rows.flatMap(row=>(shownSeries.length?shownSeries:series).map(item=>item.value(row))),{low,high,step}=niceScale(Math.min(0,...all),Math.max(0,...all));
+  const rows=Array.from({length:13},(_,months)=>{const target=addMonthsClamped(today,months),sum=list=>months===0?0:list.reduce((total,plan)=>total+(plan.cardTotal?cardTotalPayments(plan,iso(target)).reduce((sum,item)=>sum+item.amount,0):countPlanTo(plan,target)*Number(plan.amount)),0);const income=sum(state.recurringPlans.filter(plan=>plan.type==='income')),planned=sum(state.recurringPlans.filter(plan=>plan.type==='expense')),limits=monthlyLimits*months,savings=sum(savingsPlans)+monthlyContributions*months,cards=sum(cardPlans),typical=history?historySpendTo(iso(target),{skip:skipLimited}):0,typicalLow=history?historySpendTo(iso(target),{skip:skipLimited,level:'low'}):0,typicalHigh=history?historySpendTo(iso(target),{skip:skipLimited,level:'high'}):0,base=income-planned-limits-savings-cards;return{months,income,planned,limits,savings,cards,typical,left:base-typical,leftLow:base-typicalHigh,leftHigh:base-typicalLow};});
+  $('#recurring-projection').innerHTML=`${projectionOverlapNote()}<div class="projection-table-wrap"><table class="projection-table"><thead><tr><th>Próximos</th><th>Ingresos</th><th>Gastos planeados</th><th>Límites (gasto esperado)</th>${history?'<th>Gastos típicos</th>':''}<th>Ahorro e inversión</th>${cardPlans.length?'<th>Pago de tarjetas</th>':''}<th>Te queda</th></tr></thead><tbody>${rows.filter(row=>[1,3,6,12].includes(row.months)).map(row=>`<tr><th>${row.months===1?'1 mes':`${row.months} meses`}</th><td>${money.format(row.income)}</td><td>${money.format(row.planned)}</td><td>${money.format(row.limits)}</td>${history?`<td>${money.format(row.typical)}</td>`:''}<td>${money.format(row.savings)}</td>${cardPlans.length?`<td>${money.format(row.cards)}</td>`:''}<td class="${row.left<0?'negative':'positive'}"><strong>${money.format(row.left)}</strong>${history?`<small class="muted-label">entre ${money.format(row.leftLow)} y ${money.format(row.leftHigh)}</small>`:''}</td></tr>`).join('')}</tbody></table></div>`;
+  const series=[{key:'income',label:'Ingresos',color:'#278373',width:3,value:row=>row.income},{key:'spend',label:history?'Gastos planeados, límites y típicos':'Gastos planeados + límites',color:'#e08a3c',width:3,value:row=>row.planned+row.limits+row.typical},{key:'savings',label:'Ahorro e inversión',color:'#3b82c4',width:3,value:row=>row.savings},...(cardPlans.length?[{key:'cards',label:'Pago de tarjetas',color:'#c0559b',width:3,value:row=>row.cards}]:[]),{key:'left',label:'Te queda',color:'#146c5b',width:4.5,value:row=>row.left}];
+  const fs=chartFont(),W=900,H=Math.round(300*Math.min(1.6,Math.max(1,chartScale()*0.75))),L=Math.max(88,Math.round(fs*4.4)),R=22,T=24,B=Math.max(42,fs*2+12),plotW=W-L-R,plotH=H-T-B,hiddenBud=hiddenSeries('budget'),shownSeries=series.filter(item=>!hiddenBud.has(item.key)),all=rows.flatMap(row=>[...(shownSeries.length?shownSeries:series).map(item=>item.value(row)),...(history&&shownSeries.some(item=>item.key==='left')?[row.leftLow,row.leftHigh]:[])]),{low,high,step}=niceScale(Math.min(0,...all),Math.max(0,...all));
   const x=index=>L+index/(rows.length-1)*plotW,y=value=>T+(high-value)/(high-low)*plotH;
   const grid=[];for(let value=high,guard=0;value>=low-step/2&&guard<12;value-=step,guard++)grid.push(`<line x1="${L}" y1="${y(value)}" x2="${W-R}" y2="${y(value)}" stroke="#dfe8e2"/><text x="${L-8}" y="${y(value)+4}" text-anchor="end" fill="#80928c" font-size="${fs}">${axisMoney.format(Math.abs(value)<1e-9?0:value)}</text>`);
   const zero=low<0?`<line x1="${L}" y1="${y(0)}" x2="${W-R}" y2="${y(0)}" stroke="#aab9b2" stroke-width="1.2"/>`:'';
-  const paths=shownSeries.map(item=>`<path d="${rows.map((row,index)=>`${index?'L':'M'} ${x(index)} ${y(item.value(row))}`).join(' ')}" fill="none" stroke="${item.color}" stroke-width="${item.width}" stroke-linejoin="round"/>${rows.map((row,index)=>`<circle cx="${x(index)}" cy="${y(item.value(row))}" r="3" fill="${item.color}"><title>${index?`${index} m`:'Hoy'} · ${item.label}: ${money.format(item.value(row))}</title></circle>`).join('')}`).join('');
+  const leftBand=history&&shownSeries.some(item=>item.key==='left')?`<path class="chart-band" d="M ${rows.map((row,index)=>`${x(index)} ${y(row.leftHigh)}`).join(' L ')} L ${rows.map((row,index)=>`${x(index)} ${y(row.leftLow)}`).reverse().join(' L ')} Z" fill="#146c5b" opacity=".13"><title>Te queda: rango entre un mes pesado y uno tranquilo</title></path>`:'';
+  const paths=leftBand+shownSeries.map(item=>`<path d="${rows.map((row,index)=>`${index?'L':'M'} ${x(index)} ${y(item.value(row))}`).join(' ')}" fill="none" stroke="${item.color}" stroke-width="${item.width}" stroke-linejoin="round"/>${rows.map((row,index)=>`<circle cx="${x(index)}" cy="${y(item.value(row))}" r="3" fill="${item.color}"><title>${index?`${index} m`:'Hoy'} · ${item.label}: ${money.format(item.value(row))}</title></circle>`).join('')}`).join('');
   const labels=rows.map((row,index)=>index%(fs>16?2:1)===0||index===rows.length-1?`<text x="${x(index)}" y="${H-Math.round(fs*0.5)}" text-anchor="${index===0?'start':index===rows.length-1?'end':'middle'}" fill="#80928c" font-size="${fs}">${index?`${index} m`:'Hoy'}</text>`:'').join('');
-  $('#recurring-chart').innerHTML=`<div class="investment-forecast"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Proyección de ingresos, gastos, ahorro y lo que te queda">${grid.join('')}${zero}${paths}${labels}</svg>${legendButtons('budget',series)}</div>`;
-  bindLegend($('#recurring-chart'),'budget',renderBudgetProjection);
-  addHelp($('#recurring-chart .chart-toggles'),'Eje horizontal: meses desde hoy · eje vertical: pesos acumulados. Los límites se cuentan como si los gastaras completos. Toca un nombre para ocultar o mostrar su línea.');
+  $('#recurring-chart').innerHTML=`<div class="investment-forecast">${spendingHistory()?historyToggle('budget-history'):''}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Proyección de ingresos, gastos, ahorro y lo que te queda">${grid.join('')}${zero}${paths}${labels}</svg>${legendButtons('budget',series)}</div>`;
+  bindLegend($('#recurring-chart'),'budget',renderBudgetProjection);bindHistoryToggle('budget-history');
+  addHelp($('#recurring-chart .chart-toggles'),`Eje horizontal: meses desde hoy · eje vertical: pesos acumulados. Los límites se cuentan como si los gastaras completos.${history?` Gastos típicos: lo que sueles gastar en las categorías sin límite; la franja verde es el rango de lo que te queda entre un mes pesado y uno tranquilo. ${historyNote()}`:''} Toca un nombre para ocultar o mostrar su línea.`);
 }
 
 /* Avisos dentro de la app para detalles que pueden confundir */
