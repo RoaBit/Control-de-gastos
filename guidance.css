@@ -67,3 +67,9 @@ body[data-theme="dark"] .reminder-date{color:#8fd8c4}
 
 .update-banner{flex-wrap:wrap;justify-content:flex-end}.update-banner #update-text{flex:1 1 180px}.update-actions{display:flex;gap:8px}.update-banner #update-later{background:transparent;color:inherit;border-color:currentColor}.update-banner button:disabled{opacity:.6}.update-status{display:block;font-size:12px;color:var(--muted);font-weight:400;margin-top:2px}.update-status:empty{display:none}
 .history-toggle{font-size:13px;margin:4px 0 10px}.readout-range{color:var(--muted);font-weight:500;font-size:.92em}.chart-band{pointer-events:none}
+/* Periodo de «Tu dinero», desglose del estimado, frases de cada sección y secciones vacías */
+.chart-period{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 12px}.chart-period label{display:grid;gap:5px;min-width:150px;font-size:12px;font-weight:650;color:var(--muted)}.chart-period label[hidden]{display:none}
+.estimate-breakdown{margin:6px 0 0;font-size:12.5px;color:var(--ink)}.estimate-breakdown summary{cursor:pointer;color:var(--green);font-weight:700}.estimate-breakdown ul{margin:8px 0 4px;padding-left:18px;display:grid;gap:6px;line-height:1.45}.estimate-breakdown .up{color:#16a34a}.estimate-breakdown .down{color:#c94d45}.breakdown-hint{display:block;color:#a86a12;font-size:11.5px;margin-top:2px}.breakdown-note{margin:4px 0 0;color:var(--muted);font-size:11.5px}
+.section-heading>div:first-child{min-width:0;flex:1 1 auto;padding-right:16px}.section-intro{margin:4px 0 0;color:var(--muted);font-size:13px;font-weight:500;line-height:1.4;max-width:560px}.hide-intros .section-intro{display:none}
+.empty-action{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 0 18px}.empty-action .empty{padding:0;max-width:420px}
+@media(max-width:520px){.chart-period label{flex:1 1 140px;min-width:0}.section-intro{font-size:12.5px}}

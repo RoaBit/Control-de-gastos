@@ -30,14 +30,15 @@ Tus datos se guardan solo en tu dispositivo. Descarga un respaldo de vez en cuan
 - Metas con origen y destino: el ahorro sale de una cuenta (por ejemplo, la nómina) y se guarda en una cuenta de débito o en una inversión; su saldo cuenta como avance. También se pueden vincular a una inversión, a sus intereses estimados o al portafolio completo; el vínculo solo muestra progreso, no aparta dinero.
 - Tasas fijas o variables, capitalización, impuestos, comisiones y registro de aportaciones/retiros.
 - Exportación e importación de respaldo en JSON, con un aviso en el inicio si llevas más de 14 días sin descargar uno.
-- Gráfica principal con el saldo diario de cada banco (o cuenta/inversión) y el total, del día 1 al último día del mes; se pueden combinar libremente cuentas, inversiones, total, ingresos, gastos, neto y el estimado, y ajustar y la escala del eje vertical. El saldo de una cuenta es su punto de partida, no un ingreso.
-- Movimientos, planes recurrentes (por ejemplo, la nómina) e inversiones conectables a una cuenta de banco. Después de hoy, la gráfica principal muestra con línea punteada un estimado del saldo con esos planes.
+- Gráfica principal con el saldo diario de cada banco (o cuenta/inversión) y el total. Periodo a elegir: este mes, mes pasado, mes pasado y este, últimos 3 meses o fechas libres (hasta 1 año); se pueden combinar libremente cuentas, inversiones, total, ingresos, gastos, neto y el estimado, y ajustar y la escala del eje vertical. El saldo de una cuenta es su punto de partida, no un ingreso.
+- Movimientos, planes recurrentes (por ejemplo, la nómina) e inversiones conectables a una cuenta de banco. Después de hoy, la gráfica principal muestra con línea punteada un estimado del saldo con esos planes, tus límites por categoría y tus gastos típicos; ingresos, gastos y neto también siguen después de hoy. «¿De dónde sale el estimado?» desglosa por cuenta lo que entra y sale, y avisa si a una cuenta no se le resta ningún gasto.
 - Aportaciones futuras de una inversión en una sola opción: ninguna, monto fijo mensual o apartar de un ingreso recurrente.
 - Gastos típicos según tu historial (desde la primera semana de datos): las proyecciones restan lo que sueles gastar por cuenta y categoría, sin contar tus planes recurrentes ni las categorías con límite, y descuentan lo que ya gastaste este mes. Una franja muestra el rango entre un mes pesado y uno tranquilo. Se puede apagar desde «Ajustar gráfica» o en cada gráfica.
 - Inversiones que se pagan con un ingreso recurrente y proyección a 1 año por defecto.
 - ISR estimado con la retención de México 2026 (0.9% anual sobre el saldo) como valor recomendado.
 - Plan para reponer cuando un gasto supera su límite, apartando dinero de un ingreso recurrente.
 - Explicaciones "?" en lenguaje sencillo en cada sección y campo; en el celular se abren debajo del campo, una a la vez.
+- Una frase corta bajo el título de cada sección dice para qué sirve (se puede ocultar en Configuración), y las secciones vacías explican qué ganas al llenarlas con un botón para empezar.
 - Tutorial breve de 6 pasos la primera vez que abres la app: no tiene botón para cerrar, se termina con «Siguiente» hasta «Empezar» (se puede volver a ver en Configuración).
 - Gráficas que se actualizan con tus propios registros y el mes actual.
 - Funcionamiento local sin conexión una vez servida desde un hosting HTTPS.
