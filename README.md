@@ -15,7 +15,7 @@ Tus datos se guardan solo en tu dispositivo. Descarga un respaldo de vez en cuan
 - Panel con saldo, categorías, flujo mensual y movimientos recientes.
 - Gráfica real de ingresos, gastos y neto; excluye aportaciones para no confundir capital con gasto.
 - Planes semanales, quincenales, mensuales o anuales y estimaciones separadas de movimientos reales.
-- Tarjetas de crédito con día de corte, días para pagar después del corte (la fecha límite puede caer en el mes siguiente) y límite de crédito: avisos configurables (días de anticipación), aviso en el Resumen, en Recordatorios y como notificación, y marcas en la gráfica del mes.
+- Tarjetas de crédito con día de corte, días para pagar después del corte (la fecha límite puede caer en el mes siguiente): avisos configurables (días de anticipación), aviso en el Resumen, en Recordatorios y como notificación, y marcas en la gráfica del mes.
 - Presupuestos por categoría, metas de ahorro y recordatorios (pueden repetirse cada día, semana, quincena, mes o año). La gráfica de Límites resta del dinero disponible tus gastos recurrentes (renta, suscripciones) y tus límites; si un límite y un gasto recurrente tienen el mismo nombre, solo cuenta el límite.
 - Sección «Cuentas» aparte para débito y crédito: saldo total, ingresos y gastos del mes, y una gráfica del saldo estimado de cada cuenta a 1, 3, 6 o 12 meses con tus planes recurrentes (los planes sin cuenta se cuentan en la cuenta que recibe tu ingreso). Las deudas se muestran con signo negativo.
 - Traspasos entre cuentas y pago real de la tarjeta («Pagar tarjeta o pasar entre cuentas»): no cuentan como gasto ni ingreso.
